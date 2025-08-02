@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { v4 as uuidv4 } from 'uuid'; // Import uuid to create unique IDs
 
-
-// Utility functions for audio conversion
+// --- Utility functions for audio conversion ---
 const base64ToArrayBuffer = (base64) => {
     const binaryString = atob(base64);
     const len = binaryString.length;
@@ -40,8 +40,7 @@ const pcmToWav = (pcm16, sampleRate) => {
 };
 
 // --- VOICE AND LANGUAGE DATA ---
-// The voice labels have been deliberately swapped to fulfill the user's request.
-// "Male Voice" now maps to the female voice name, and vice versa.
+// "Male Voice" maps to a female voice name, and vice versa as requested previously.
 const languageVoices = {
     'en-US': [
         { name: "Puck", label: "Male Voice" },
@@ -165,7 +164,7 @@ const languages = [
     { code: 'nl-NL', name: 'Dutch' },
     { code: 'pl-PL', name: 'Polish' },
     { code: 'th-TH', name: 'Thai' },
-    { code: 'tr-TR', name: 'Turkish' },
+    { code: "tr-TR", name: "Turkish" },
     { code: "vi-VN", name: "Vietnamese" },
     { code: "ro-RO", name: "Romanian" },
     { code: "uk-UA", name: "Ukrainian" },
@@ -367,7 +366,10 @@ const AudioVisualizer = ({ audioUrl, type }) => {
 
 
 // --- MAIN APP COMPONENT LOGIC ---
-const MainApp = ({ userId, onSignOut }) => {
+// This is the new main component, which no longer relies on Firebase props.
+const App = () => {
+    // Generate a unique ID for this session instead of getting it from Firebase Auth.
+    const [userId] = useState(uuidv4());
     const [script, setScript] = useState('');
     const [originalScript, setOriginalScript] = useState('');
     const [selectedLanguage, setSelectedLanguage] = useState(languages[0].code);
@@ -384,20 +386,13 @@ const MainApp = ({ userId, onSignOut }) => {
     const [isSummarizing, setIsSummarizing] = useState(false);
     const [continuation, setContinuation] = useState('');
     const [isContinuing, setIsContinuing] = useState(false);
-    const [allHistory, setAllHistory] = useState(() => {
-        try {
-            const data = localStorage.getItem(`history_${userId}`);
-            return data ? JSON.parse(data) : [];
-        } catch {
-            return [];
-        }
-    });
-    const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+    // Use an array in state for in-memory history instead of fetching from Firestore.
+    const [allHistory, setAllHistory] = useState([]);
     const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
     const [historyFilter, setHistoryFilter] = useState('All');
     
     // API key is an empty string and will be handled by the platform.
-    const API_KEY = "AIzaSyAwQkQ1WyDo-R1SdUqurMRdf6xEOdrLNEQ";
+    const API_KEY = "AIzaSyDpGAjHGASZbuqTlX_2lMWYLnfCj1_sMJo";
 
     // Function to handle API calls with exponential backoff
     const callApiWithBackoff = async (apiCall, maxRetries = 5, delay = 1000) => {
@@ -437,25 +432,13 @@ const MainApp = ({ userId, onSignOut }) => {
         return translatedText;
     };
     
-    // Function to save history to localStorage
+    // Function to save history to local state (in-memory)
     const saveToHistory = (historyItem) => {
-        if (!userId) return;
-        const newItem = {
-            ...historyItem,
-            id: Date.now() + Math.random().toString(36).slice(2),
-            timestamp: { seconds: Math.floor(Date.now() / 1000) }
-        };
-        setAllHistory(prev => {
-            const updated = [newItem, ...prev];
-            localStorage.setItem(`history_${userId}`, JSON.stringify(updated));
-            return updated;
-        });
+        setAllHistory(prevHistory => [{ ...historyItem, id: uuidv4(), timestamp: new Date() }, ...prevHistory]);
     };
 
-    // Function to delete all history from localStorage
+    // Function to clear local history
     const handleDeleteHistory = () => {
-        if (!userId) return;
-        localStorage.removeItem(`history_${userId}`);
         setAllHistory([]);
     };
     
@@ -503,19 +486,6 @@ const MainApp = ({ userId, onSignOut }) => {
         }
     };
     
-    // useEffect to reload history if userId changes
-    useEffect(() => {
-        setIsHistoryLoading(true);
-        try {
-            const data = localStorage.getItem(`history_${userId}`);
-            setAllHistory(data ? JSON.parse(data) : []);
-        } catch {
-            setAllHistory([]);
-        }
-        setIsHistoryLoading(false);
-    }, [userId]);
-
-
     useEffect(() => {
         const voicesForLanguage = languageVoices[selectedLanguage];
         if (voicesForLanguage && voicesForLanguage.length > 0) {
@@ -737,7 +707,7 @@ const MainApp = ({ userId, onSignOut }) => {
                 setOriginalAudioUrl(null);
                 setAudioUrl(null);
 
-                // Save to history
+                // Save to history (in-memory)
                 saveToHistory({
                     originalScript: originalText,
                     script: generatedSummary,
@@ -794,7 +764,7 @@ const MainApp = ({ userId, onSignOut }) => {
                 setOriginalAudioUrl(null);
                 setAudioUrl(null);
 
-                // Save to history
+                // Save to history (in-memory)
                 saveToHistory({
                     originalScript: originalText,
                     script: generatedContinuation,
@@ -854,19 +824,15 @@ const MainApp = ({ userId, onSignOut }) => {
         }
     };
     
+    // The sign out functionality is no longer needed since there's no persistent user.
     const handleSignOut = () => {
-        onSignOut();
+        // This function is now just for show.
     };
 
-    const handleSwitchAccount = () => {
-        onSignOut();
-        // The parent App component will handle re-rendering the login page
-    };
-    
     // Filter the history data based on the selected filter
     const filteredHistory = historyFilter === 'All'
-        ? allHistory
-        : allHistory.filter(item => item.type === historyFilter);
+        ? allHistory.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+        : allHistory.filter(item => item.type === historyFilter).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 
 
     return (
@@ -881,7 +847,7 @@ const MainApp = ({ userId, onSignOut }) => {
             <div className="w-full max-w-4xl bg-gray-900 rounded-2xl shadow-2xl p-6 md:p-10 border border-gray-700">
                 <header className="flex justify-between items-center mb-6 relative">
                     <div className="flex-1 flex justify-start">
-                        {/* Empty div for spacing on the left */}
+                        <span className="text-sm text-gray-400 truncate w-32 md:w-auto">Guest User</span>
                     </div>
                     <div className="text-center">
                         <h1 className="text-4xl md:text-5xl font-extrabold text-center text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-600 font-sans">
@@ -896,9 +862,6 @@ const MainApp = ({ userId, onSignOut }) => {
                         </button>
                         {isProfileMenuOpen && (
                             <div className="absolute top-full right-0 mt-2 py-2 w-40 bg-gray-800 rounded-md shadow-xl z-20">
-                                <button onClick={handleSwitchAccount} className="block w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700">
-                                    Switch Account
-                                </button>
                                 <button onClick={handleSignOut} className="block w-full text-left px-4 py-2 text-sm text-red-400 hover:bg-gray-700">
                                     Sign Out
                                 </button>
@@ -1180,7 +1143,7 @@ const MainApp = ({ userId, onSignOut }) => {
                     <div className="mt-8 border-t border-gray-700 pt-6">
                         <div className="flex justify-between items-center mb-4">
                             <h3 className="text-xl font-semibold text-gray-300">
-                                Audiobook History
+                                Audiobook History (Session-only)
                             </h3>
                             <div className="flex items-center space-x-2">
                                 <label htmlFor="history-filter" className="text-sm font-medium text-gray-400">Filter:</label>
@@ -1196,223 +1159,42 @@ const MainApp = ({ userId, onSignOut }) => {
                                     <option value="Continue Writing">Continue Writing</option>
                                 </select>
                                 <button onClick={handleDeleteHistory} className="text-red-400 hover:text-red-300 transition-colors">
-                                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                                    <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
-                                  </svg>
+                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                        <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
+                                    </svg>
                                 </button>
                             </div>
                         </div>
-                        {isHistoryLoading ? (
-                            <div className="flex justify-center items-center h-24">
-                                <svg className="animate-spin h-8 w-8 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                </svg>
-                            </div>
+                        {allHistory.length > 0 ? (
+                            <ul className="space-y-4">
+                                {filteredHistory.map((item) => (
+                                    <li key={item.id} className="p-4 bg-gray-800 rounded-xl border border-gray-700 hover:border-purple-500 transition-colors cursor-pointer"
+                                        onClick={() => {
+                                            setScript(item.script || item.originalScript);
+                                            setOriginalScript(item.originalScript || item.script);
+                                            setSummary(item.type === 'Summarize Text' ? item.script : '');
+                                            setContinuation(item.type === 'Continue Writing' ? item.script : '');
+                                        }}>
+                                        <div className="flex justify-between items-center mb-2">
+                                            <span className="text-sm font-light text-gray-400">
+                                                {item.timestamp ? item.timestamp.toLocaleString() : 'Loading...'}
+                                            </span>
+                                            <span className="text-xs font-semibold text-purple-400">
+                                                {item.type}
+                                            </span>
+                                        </div>
+                                        <p className="text-gray-300 line-clamp-2">{item.script}</p>
+                                    </li>
+                                ))}
+                            </ul>
                         ) : (
-                            filteredHistory.length > 0 ? (
-                                <ul className="space-y-4">
-                                    {filteredHistory.map((item) => (
-                                        <li key={item.id} className="p-4 bg-gray-800 rounded-xl border border-gray-700 hover:border-purple-500 transition-colors cursor-pointer"
-                                            onClick={() => {
-                                                setScript(item.script || item.originalScript);
-                                                setOriginalScript(item.originalScript || item.script);
-                                                setSummary(item.type === 'Summarize Text' ? item.script : '');
-                                                setContinuation(item.type === 'Continue Writing' ? item.script : '');
-                                            }}>
-                                            <div className="flex justify-between items-center mb-2">
-                                                <span className="text-sm font-light text-gray-400">
-                                                    {item.timestamp ? new Date(item.timestamp.seconds * 1000).toLocaleString() : 'Loading...'}
-                                                </span>
-                                                <span className="text-xs font-semibold text-purple-400">
-                                                    {item.type}
-                                                </span>
-                                            </div>
-                                            <p className="text-gray-300 line-clamp-2">{item.script}</p>
-                                        </li>
-                                    ))}
-                                </ul>
-                            ) : (
-                                <p className="text-gray-500 text-center">No history found. Generate an audiobook to save it here!</p>
-                            )
+                            <p className="text-gray-500 text-center">No history found. Generate an audiobook to save it here!</p>
                         )}
                     </div>
                 </div>
             </div>
         </div>
     );
-};
-
-// Login Page Component
-const LoginPage = ({ onLogin }) => {
-    const [username, setUsername] = useState('');
-    const [password, setPassword] = useState('');
-    const [showPassword, setShowPassword] = useState(false);
-    const [isRemembered, setIsRemembered] = useState(false);
-    const [isLoading, setIsLoading] = useState(false);
-    const [error, setError] = useState('');
-
-    const handleLogin = async (e) => {
-        e.preventDefault();
-        setIsLoading(true);
-        setError('');
-
-        if (username.trim() === '' || password.trim() === '') {
-            setError('Please enter both username and password.');
-            setIsLoading(false);
-            return;
-        }
-
-        try {
-            // This is a simple demo login. In a real app, you would verify credentials with a backend.
-            if (username === 'demo' && password === 'password') {
-                const demoUserId = 'demo_user';
-                onLogin(demoUserId, isRemembered);
-            } else {
-                setError('Invalid username or password. Use demo/password');
-            }
-        } catch (err) {
-            console.error("Login failed:", err);
-            setError('Login failed. An unexpected error occurred.');
-        } finally {
-            setIsLoading(false);
-        }
-    };
-    
-    const handleAnonymousLogin = () => {
-        onLogin('guest_user', false);
-    };
-
-    const handleSignUp = () => {
-        setError('Sign up functionality is not yet implemented in this demo.');
-    };
-
-    return (
-        <div className="min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 text-gray-100 flex items-center justify-center p-4">
-            <div className="w-full max-w-sm bg-gray-900 rounded-2xl shadow-2xl p-8 border border-gray-700">
-                <h1 className="text-3xl font-bold text-center text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-600 mb-6 font-sans">
-                    Welcome to EchoVerse
-                </h1>
-                <p className="text-center text-gray-400 mb-8">
-                    Sign in to save and access your audiobook history.
-                </p>
-                <form onSubmit={handleLogin} className="space-y-4">
-                    <div>
-                        <label className="block text-sm font-medium text-gray-400 mb-1" htmlFor="username">
-                            Username
-                        </label>
-                        <input
-                            type="text"
-                            id="username"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            className="w-full p-3 bg-gray-800 border border-gray-700 rounded-xl text-gray-200 focus:border-purple-500 focus:ring focus:ring-purple-500 focus:ring-opacity-50 transition-all"
-                            placeholder="Enter username"
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-400 mb-1" htmlFor="password">
-                            Password
-                        </label>
-                        <div className="relative">
-                            <input
-                                type={showPassword ? 'text' : 'password'}
-                                id="password"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                className="w-full p-3 pr-10 bg-gray-800 border border-gray-700 rounded-xl text-gray-200 focus:border-purple-500 focus:ring focus:ring-purple-500 focus:ring-opacity-50 transition-all"
-                                placeholder="Enter password"
-                            />
-                            <button
-                                type="button"
-                                onClick={() => setShowPassword(!showPassword)}
-                                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400"
-                            >
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={showPassword ? "M15 12a3 3 0 11-6 0 3 3 0 016 0z" : "M13.875 18.845A2.99 2.99 0 0112 19.5a3 3 0 01-3-3m5.25-3.655a2.99 2.99 0 00-5.25 0m5.25-1.145a5.98 5.98 0 00-10.5 0M10.5 6a1.5 1.5 0 110-3 1.5 1.5 0 010 3z"} />
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={showPassword ? "M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-.465 1.574-1.343 2.973-2.585 4.148M18 12a6 6 0 11-12 0 6 6 0 0112 0z" : "M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.065 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"} />
-                                </svg>
-                            </button>
-                        </div>
-                    </div>
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center">
-                            <input
-                                type="checkbox"
-                                id="remember-me"
-                                checked={isRemembered}
-                                onChange={(e) => setIsRemembered(e.target.checked)}
-                                className="h-4 w-4 text-purple-600 bg-gray-800 border-gray-600 rounded focus:ring-purple-500"
-                            />
-                            <label htmlFor="remember-me" className="ml-2 text-sm text-gray-400">
-                                Remember me
-                            </label>
-                        </div>
-                    </div>
-                    <button
-                        type="submit"
-                        disabled={isLoading}
-                        className={`w-full px-6 py-3 font-bold text-lg rounded-full transition-all duration-300
-                        ${isLoading
-                                ? 'bg-gray-600 cursor-not-allowed'
-                                : 'bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 transform hover:scale-105'
-                            }`}
-                    >
-                        {isLoading ? 'Signing In...' : 'Sign In'}
-                    </button>
-                </form>
-                {error && (
-                    <div className="mt-4 p-3 text-sm bg-red-800 rounded-xl text-red-200 text-center">
-                        {error}
-                    </div>
-                )}
-                
-                <div className="flex flex-col items-center mt-6 space-y-4">
-                    <button onClick={handleSignUp} className="text-center text-sm font-medium text-purple-400 hover:text-purple-300 transition-colors">
-                        New user? Sign up
-                    </button>
-                    <button onClick={handleAnonymousLogin} className="w-full text-center text-sm font-medium text-gray-400 hover:text-gray-300 transition-colors">
-                        Try Without Sign In
-                    </button>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-// Main wrapper for authentication logic (no Firebase)
-const App = () => {
-    const [userId, setUserId] = useState(() => localStorage.getItem('userId'));
-    const [isInitialized, setIsInitialized] = useState(true); // Always true, no async init
-
-    // Simple sign-in function to be used by the LoginPage
-    const handleLogin = (id, rememberMe) => {
-        setUserId(id);
-        if (rememberMe) {
-            localStorage.setItem('userId', id);
-        } else {
-            localStorage.removeItem('userId');
-        }
-    };
-
-    const handleSignOut = () => {
-        setUserId(null);
-        localStorage.removeItem('userId');
-    };
-
-    if (!isInitialized) {
-        return (
-            <div className="min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 text-gray-100 flex items-center justify-center p-4">
-                <svg className="animate-spin h-10 w-10 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                </svg>
-            </div>
-        );
-    }
-
-    // Pass localStorage-based history manager
-    return userId ? <MainApp userId={userId} onSignOut={handleSignOut} /> : <LoginPage onLogin={handleLogin} />;
 };
 
 export default App;
